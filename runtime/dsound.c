@@ -154,6 +154,7 @@ static uint32_t ds_create(gp pp) {
     PUTOBJ(pp, d->obj);
     return DS_OK;
 }
+uint32_t pe2_dsound_create(gp pp) { return ds_create(pp); }   /* CLSID_DirectSound through CoCreateInstance */
 NATIVE_ORD(dsound, DirectSoundCreate, 1, 3) { return ds_create(a[1]); }
 NATIVE_ORD(dsound, DirectSoundCreate8, 11, 3) { return ds_create(a[1]); }
 NATIVE_ORD(dsound, DirectSoundEnumerateA, 2, 2) {

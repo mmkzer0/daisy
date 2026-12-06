@@ -209,9 +209,17 @@ NATIVE(winmm, mixerSetControlDetails, 3) { return 6; }
 NATIVE(ole32, CoInitialize, 1) { return 0; }
 NATIVE(ole32, CoInitializeEx, 2) { return 0; }
 NATIVE(ole32, CoUninitialize, 0) { return 0; }
+NATIVE(ole32, CoFreeUnusedLibraries, 0) { return 0; }
 extern uint32_t dxdiag_create(void);
 NATIVE(ole32, CoCreateInstance, 5) {
     uint32_t *g = P(a[0]);
+    extern uint32_t pe2_dsound_create(gp pp);   /* runtime/dsound.c: CLSID_DirectSound */
+    if (g[0] == 0x47d4d946u || g[0] == 0x3901cc3fu) return pe2_dsound_create(a[4]);   /* CLSID_DirectSound, DirectSound8 */
+    if (g[0] == 0x25e609e4u) {   /* CLSID_DirectInput8: the program calls Initialize and EnumDevices itself */
+        if (!g_di_vt) g_di_vt = com_vtable("IDirectInput8A", DI_M, 11);
+        *(uint32_t *)P(a[4]) = A32(com_new(g_di_vt, 16));
+        return 0;
+    }
     if (g[0] == 0xA65B8071) { *(uint32_t *)P(a[4]) = dxdiag_create(); return 0; }    /* CLSID_DxDiagProvider */
     extern uint32_t pe2_wic_create(void);   /* runtime/wic.m: the imaging factory (CLSID_WICImagingFactory, ...Factory2) */
     extern uint32_t pe2_xaudio2_object(const uint32_t *g);   /* runtime/xaudio32.c: XAudio2 2.0-2.7 */
