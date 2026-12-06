@@ -84,9 +84,11 @@ NATIVE(kernel32, VirtualFree, 3) {
         pages_free(v.base, v.size);
         return 1;
     }
+    resv v = *r;
     pthread_mutex_unlock(&g_vl);
-    uint32_t s = a[0] & ~0xfffu, n = (a[1] + (a[0] & 0xfff) + 0xfff) & ~0xfffu;   /* MEM_DECOMMIT: zero it */
-    mmap(P(s), n, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0);
+    uint32_t s = a[0] & ~0xfffu, n = (uint32_t)(((uint64_t)a[1] + (a[0] & 0xfff) + 0xfff) & ~0xfffull);   /* MEM_DECOMMIT: zero it */
+    if ((uint64_t)s + n > (uint64_t)v.base + v.size) { set_last_error(87); return 0; }   /* past its reservation */
+    pe2_zero_range(s, n);
     return 1;
 }
 /* A program that hooks another module patches its machine code: make 4 bytes writable, write a jump, restore the

@@ -75,10 +75,22 @@ static void reserve_region(void) {
 
 /* sizes come from game code: anything that would wrap the 32-bit rounding below is refused */
 #define MAX_ALLOC 0x7fff0000u
+/* Pages are handed out in host pages (16 KB on arm64), not Windows' 4 KB: freeing zeroes by remapping, and the kernel
+   rounds a remap out to whole host pages. With 4 KB blocks, freeing [0x233d4000, 0x234d5000) also wiped the first
+   12 KB of the next block (Evenicle's script string pool: every file name read as empty). */
+static uint32_t host_page(uint32_t size) { uint32_t m = (uint32_t)vm_page_size - 1; return (size + m) & ~m; }
+/* Zero [addr, addr + size) without touching memory outside it: whole host pages are remapped, partial ones cleared. */
+void pe2_zero_range(uint32_t addr, uint32_t size) {
+    uint32_t m = (uint32_t)vm_page_size - 1, end = addr + size, lo = (addr + m) & ~m, hi = end & ~m;
+    if (lo >= hi) { memset(P(addr), 0, size); return; }
+    if (lo > addr) memset(P(addr), 0, lo - addr);
+    mmap(P(lo), hi - lo, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (end > hi) memset(P(hi), 0, end - hi);
+}
 static uint32_t pages_alloc_locked(uint32_t size) {
     if (!g_free) reserve_region();
     if (size == 0 || size > MAX_ALLOC) return 0;
-    size = (size + 0xfff) & ~0xfffu;
+    size = host_page(size);
     for (uint32_t i = 0; i < g_nfree; i++)
         if (g_free[i].len >= size) {
             uint32_t a = g_free[i].start;
@@ -97,10 +109,11 @@ uint32_t pages_alloc(uint32_t size) {
 }
 
 void pages_free(uint32_t addr, uint32_t size) {
-    if (!size || size > MAX_ALLOC || addr < PE2_HEAP_LO || addr + size > PE2_HEAP_HI || addr + size < addr) return;
-    size = (size + 0xfff) & ~0xfffu;
-    /* zero by remapping, so the next pages_alloc hands out zeroed memory */
-    mmap(P(addr), size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (!size || size > MAX_ALLOC) return;
+    size = host_page(size);   /* the size pages_alloc took */
+    if (addr < PE2_HEAP_LO || (uint64_t)addr + size > PE2_HEAP_HI) return;
+    /* zero, so the next pages_alloc hands out zeroed memory */
+    pe2_zero_range(addr, size);
     pthread_mutex_lock(&g_lock);
     uint32_t i = 0;
     while (i < g_nfree && g_free[i].start < addr) i++;
